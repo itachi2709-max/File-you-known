@@ -242,7 +242,9 @@
             color: var(--text-muted);
             margin-bottom: 6px;
         }
-        .form-group input {
+        .form-group input, .form-group textarea {
+            font-family: inherit;
+            resize: vertical;
             width: 100%;
             padding: 10px 12px;
             border-radius: 8px;
@@ -302,13 +304,14 @@
             <input type="password" id="api-key-input" placeholder="Dán mã AIzaSy... vào đây">
         </div>
         <div class="form-group">
-            <label>2. Link Google Sheet CSV chứa danh sách ảnh thưởng:</label>
-            <input type="url" id="csv-url-input" placeholder="https://docs.google.com/spreadsheets/d/e/.../pub?output=csv">
+            <label>2. Link ảnh thưởng (mỗi dòng 1 link: Google Sheet CSV, link ảnh, hoặc link trang web):</label>
+            <textarea id="csv-url-input" rows="3" placeholder="https://docs.google.com/spreadsheets/d/e/.../pub?output=csv&#10;https://i.imgur.com/abc.jpg&#10;https://trang-web-co-anh.com/bai-viet"></textarea>
         </div>
         <div style="font-size: 12px; color: #94a3b8; line-height: 1.4;">
             * Nếu chưa nhập API Key, app sẽ dùng sẵn 30 từ vựng lễ tân mẫu.<br>
             * Có Key: app tự dò và chọn model phù hợp với key của bạn.<br>
-            * Nếu chưa nhập Link CSV, app dùng ảnh thưởng mặc định.
+            * Link trang web: app tự lấy ảnh đại diện của trang (qua dịch vụ proxy công cộng, có thể chậm).<br>
+            * Chưa nhập link: app dùng ảnh thưởng mặc định.
         </div>
         <div class="modal-actions">
             <button class="btn-close" onclick="closeSettings()">Đóng</button>
@@ -378,6 +381,8 @@
         rewardImages: [...FALLBACK_REWARDS],
         currentWord: null,
         isWaitingForTap: false,
+        wrongCount: 0,
+        revealed: false,
         model: localStorage.getItem("jp_model") || "",
         vocabRetryAt: 0,
         isFetchingVocab: false
@@ -416,20 +421,110 @@
             `Đã thuộc: ${totalLearned} | Kho mới: ${state.unlearned.length} | Nhịp: ${(state.cycleCount % 4) + 1}/4`;
     }
 
-    // Tải danh sách link ảnh từ Google Sheet CSV
-    async function loadRewardImagesFromCSV() {
-        if (!state.csvUrl) return;
+    const REWARD_FALLBACK = "https://images.unsplash.com/photo-1566073771259-6a8506099945?w=600&q=80";
+    const PROXIES = [
+        u => `https://api.allorigins.win/raw?url=${encodeURIComponent(u)}`,
+        u => `https://corsproxy.io/?${encodeURIComponent(u)}`
+    ];
+    const pageImageCache = {};
+
+    async function fetchTextOnce(url) {
+        const ctrl = new AbortController();
+        const t = setTimeout(() => ctrl.abort(), 8000);
         try {
-            const response = await fetch(state.csvUrl);
-            const text = await response.text();
-            const urls = text.split(/\r?\n/)
-                .map(line => line.split(",")[0].replace(/^"|"$/g, "").trim())
-                .filter(url => url.startsWith("http"));
-            if (urls.length > 0) {
-                state.rewardImages = urls;
+            const res = await fetch(url, { signal: ctrl.signal });
+            if (!res.ok) throw new Error("HTTP " + res.status);
+            return await res.text();
+        } finally { clearTimeout(t); }
+    }
+    async function fetchText(url) {
+        try { return await fetchTextOnce(url); } catch (e) {}
+        for (const proxy of PROXIES) { try { return await fetchTextOnce(proxy(url)); } catch (e) {} }
+        throw new Error("Không đọc được: " + url);
+    }
+
+    // Link sheet dạng /edit -> link xuất CSV; link "pub?output=csv" giữ nguyên
+    function toSheetCsvUrl(u) {
+        if (!/docs\.google\.com\/spreadsheets/i.test(u) && !/output=csv|\.csv(\?|$)/i.test(u)) return null;
+        const m = u.match(/spreadsheets\/d\/([\w-]+)/);
+        if (m && m[1] !== "e") {
+            const gid = (u.match(/[#&?]gid=(\d+)/) || [])[1];
+            return `https://docs.google.com/spreadsheets/d/${m[1]}/export?format=csv${gid ? "&gid=" + gid : ""}`;
+        }
+        return u;
+    }
+
+    // Đổi link Drive / Dropbox thành link ảnh hiển thị được; http -> https
+    function normalizeImageUrl(u) {
+        u = u.trim().replace(/^http:\/\//i, "https://");
+        const d = u.match(/drive\.google\.com\/file\/d\/([\w-]+)/) || u.match(/drive\.google\.com\/(?:open|uc)\?(?:[^#]*&)?id=([\w-]+)/);
+        if (d) return `https://drive.google.com/thumbnail?id=${d[1]}&sz=w1000`;
+        if (/dropbox\.com/i.test(u)) {
+            try { const x = new URL(u); x.searchParams.delete("dl"); x.searchParams.set("raw", "1"); return x.toString(); } catch (e) {}
+        }
+        return u;
+    }
+
+    // Lấy ảnh đại diện từ HTML của 1 trang web (og:image -> twitter:image -> thẻ img đầu tiên)
+    function extractImageFromHtml(html, base) {
+        const attr = (tag, name) => (tag.match(new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, "i")) || []).slice(1).find(Boolean);
+        const abs = v => { try { return new URL(v.replace(/&amp;/g, "&"), base).href; } catch (e) { return null; } };
+        const tags = html.match(/<(?:meta|link)\b[^>]*>/gi) || [];
+        for (const key of ["og:image", "og:image:url", "og:image:secure_url", "twitter:image", "image_src"]) {
+            for (const t of tags) {
+                const k = (attr(t, "property") || attr(t, "name") || attr(t, "rel") || "").toLowerCase();
+                const v = k === key && (attr(t, "content") || attr(t, "href"));
+                if (v && abs(v)) return abs(v);
             }
-        } catch (e) {
-            console.error("Lỗi tải CSV ảnh thưởng:", e);
+        }
+        for (const m of html.matchAll(/<img\b[^>]*>/gi)) {
+            const src = attr(m[0], "src");
+            if (src && !src.startsWith("data:") && !/logo|icon|sprite|avatar|pixel|tracking|\.svg/i.test(src) && abs(src)) return abs(src);
+        }
+        return null;
+    }
+
+    async function resolvePageImage(pageUrl) {
+        if (pageUrl in pageImageCache) return pageImageCache[pageUrl];
+        let found = null;
+        try { found = extractImageFromHtml(await fetchText(pageUrl), pageUrl); } catch (e) {}
+        pageImageCache[pageUrl] = found;
+        return found;
+    }
+
+    // Ảnh thưởng lỗi: lần 1 coi link là trang web và lấy ảnh trong trang; lần 2 dùng ảnh dự phòng
+    async function recoverRewardImage(img) {
+        if (!img.dataset.tried) {
+            img.dataset.tried = "1";
+            const found = await resolvePageImage(img.dataset.src);
+            if (found) { img.src = found; return; }
+        }
+        img.onerror = null;
+        img.src = REWARD_FALLBACK;
+    }
+
+    // Nạp danh sách ảnh thưởng từ ô link (mỗi dòng 1 link: sheet CSV, ảnh trực tiếp hoặc trang web)
+    async function loadRewardImages(notify) {
+        const links = state.csvUrl.split(/\s+/).filter(l => /^https?:\/\//i.test(l));
+        if (links.length === 0) { state.rewardImages = [...FALLBACK_REWARDS]; return; }
+        const urls = [];
+        let failed = 0;
+        for (const link of links) {
+            const sheet = toSheetCsvUrl(link);
+            if (!sheet) { urls.push(link); continue; }
+            try {
+                const text = await fetchText(sheet);
+                if (/^\s*<(!doctype|html)/i.test(text)) throw new Error("Sheet chưa được xuất bản/chia sẻ công khai");
+                urls.push(...(text.match(/https?:\/\/[^\s",;<>]+/g) || []));
+            } catch (e) { failed++; console.error("Lỗi tải link ảnh thưởng:", e); }
+        }
+        const list = [...new Set(urls.map(normalizeImageUrl))];
+        if (list.length > 0) {
+            state.rewardImages = list;
+            if (notify) appendBotNotice(`🖼️ Đã nạp ${list.length} ảnh thưởng từ link của bạn.`);
+        } else {
+            state.rewardImages = [...FALLBACK_REWARDS];
+            appendBotNotice("⚠️ Chưa đọc được ảnh từ link. Với Google Sheet: Tệp → Chia sẻ → Xuất bản lên web → chọn CSV (hoặc chia sẻ 'bất kỳ ai có link'). App tạm dùng ảnh mặc định.");
         }
     }
 
@@ -615,6 +710,8 @@ Trả về DUY NHẤT một mảng JSON chuẩn (không markdown, không giải 
         }
 
         state.currentWord = { ...wordObj, isReview };
+        state.wrongCount = 0;
+        state.revealed = false;
         sendWordChallenge(state.currentWord);
     }
 
@@ -695,19 +792,58 @@ Trả về DUY NHẤT một mảng JSON chuẩn (không markdown, không giải 
         const isCorrect = validRomajis.some(r => normalizeRomaji(r) === userNorm);
 
         if (isCorrect) {
-            handleCorrectAnswer();
+            if (state.revealed) handleRevealedDone(); else handleCorrectAnswer();
         } else {
             handleWrongAnswer();
         }
     }
 
+    function firstRomaji(word) { return Array.isArray(word.romaji) ? word.romaji[0] : word.romaji; }
+
     function handleWrongAnswer() {
+        const word = state.currentWord;
         const errDiv = document.createElement("div");
         errDiv.className = "message error-msg";
-        errDiv.innerHTML = `❌ Chưa khớp âm rồi! Bấm nghe lại thật kỹ và gõ lại phiên âm Romaji nhé.`;
+        if (state.revealed) {
+            errDiv.innerHTML = `❌ Chưa đúng. Gõ lại đúng: <b>${esc(firstRomaji(word))}</b>`;
+        } else {
+            state.wrongCount++;
+            if (state.wrongCount >= 3) { revealAnswer(); return; }
+            errDiv.innerHTML = `❌ Chưa khớp âm (sai ${state.wrongCount}/3). Nghe lại thật kỹ và gõ lại nhé.`;
+        }
         chatContainer.appendChild(errDiv);
         scrollToBottom();
-        speakJapanese(state.currentWord.hira);
+        speakJapanese(word.hira);
+    }
+
+    // Sai 3 lần: hiện đáp án, bắt gõ lại đúng 1 lần để sang từ khác (không thưởng, từ quay lại sau)
+    function revealAnswer() {
+        const word = state.currentWord;
+        state.revealed = true;
+        const div = document.createElement("div");
+        div.className = "message bot-msg";
+        div.innerHTML = `
+            <div style="color: #facc15; font-weight: 700;">💡 Sai 3 lần rồi, đây là đáp án:</div>
+            <div class="vocab-reveal">
+                <div class="vocab-jp">${esc(word.jp)}</div>
+                <div class="vocab-hira">${esc(word.hira)} (${esc(firstRomaji(word))})</div>
+                <div class="vocab-vi">👉 ${esc(word.vi)}</div>
+            </div>
+            <div style="font-size: 13px; color: var(--text-muted); margin-top: 8px;">Gõ lại đúng <b>${esc(firstRomaji(word))}</b> để sang từ tiếp theo. Từ này sẽ quay lại ôn sau.</div>`;
+        chatContainer.appendChild(div);
+        scrollToBottom();
+        speakJapanese(word.hira);
+    }
+
+    function handleRevealedDone() {
+        const { isReview, ...clean } = state.currentWord;
+        if (!isReview) {
+            state.unlearned = state.unlearned.filter(w => w.jp !== clean.jp);
+            state.unlearned.push(clean);
+        }
+        saveState();
+        appendBotNotice("👍 Tốt rồi! Từ này sẽ quay lại sau. Sang từ tiếp theo nhé.");
+        pickNextWord();
     }
 
     function handleCorrectAnswer() {
@@ -737,7 +873,7 @@ Trả về DUY NHẤT một mảng JSON chuẩn (không markdown, không giải 
                 <div class="vocab-vi">👉 ${esc(word.vi)}</div>
             </div>
             <div class="reward-box" onclick="claimRewardAndNext(this)">
-                <img src="${rewardImg}" alt="Reward" onerror="this.onerror=null;this.src='https://images.unsplash.com/photo-1566073771259-6a8506099945?w=600&q=80'">
+                <img src="${esc(rewardImg)}" data-src="${esc(rewardImg)}" referrerpolicy="no-referrer" alt="Reward" onerror="recoverRewardImage(this)">
                 <div class="reward-tap-hint">🔥 Chạm vào ảnh để sang từ tiếp theo ➔</div>
             </div>
         `;
@@ -796,7 +932,7 @@ Trả về DUY NHẤT một mảng JSON chuẩn (không markdown, không giải 
         closeSettings();
         appendBotNotice("⚙️ Đã lưu cấu hình mới!");
         await testApiKey();
-        await loadRewardImagesFromCSV();
+        await loadRewardImages(true);
         fetchMoreVocabFromGemini();
     }
 
@@ -809,7 +945,7 @@ Trả về DUY NHẤT một mảng JSON chuẩn (không markdown, không giải 
         checkDailyRollover();
         updateStatsUI();
         pickNextWord();
-        loadRewardImagesFromCSV();
+        loadRewardImages(false);
     };
 </script>
 </body>
