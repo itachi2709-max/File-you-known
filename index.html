@@ -304,12 +304,13 @@
             <input type="password" id="api-key-input" placeholder="Dán mã AIzaSy... vào đây">
         </div>
         <div class="form-group">
-            <label>2. Link ảnh thưởng (mỗi dòng 1 link: Google Sheet CSV, link ảnh, hoặc link trang web):</label>
-            <textarea id="csv-url-input" rows="3" placeholder="https://docs.google.com/spreadsheets/d/e/.../pub?output=csv&#10;https://i.imgur.com/abc.jpg&#10;https://trang-web-co-anh.com/bai-viet"></textarea>
+            <label>2. Link ảnh thưởng (mỗi dòng 1 link: thư mục Google Drive, link ảnh, Google Sheet CSV hoặc trang web):</label>
+            <textarea id="csv-url-input" rows="3" placeholder="https://drive.google.com/drive/folders/...&#10;https://i.imgur.com/abc.jpg&#10;https://trang-web-co-anh.com/bai-viet"></textarea>
         </div>
         <div style="font-size: 12px; color: #94a3b8; line-height: 1.4;">
             * Nếu chưa nhập API Key, app sẽ dùng sẵn 30 từ vựng lễ tân mẫu.<br>
             * Có Key: app tự dò và chọn model phù hợp với key của bạn.<br>
+            * Thư mục Drive: chia sẻ "Bất kỳ ai có đường liên kết" (Người xem), app tự lấy mọi ảnh trong thư mục.<br>
             * Link trang web: app tự lấy ảnh đại diện của trang (qua dịch vụ proxy công cộng, có thể chậm).<br>
             * Chưa nhập link: app dùng ảnh thưởng mặc định.
         </div>
@@ -503,6 +504,27 @@
         img.src = REWARD_FALLBACK;
     }
 
+    // Link thư mục Google Drive -> ID thư mục
+    function driveFolderId(u) {
+        const m = u.match(/drive\.google\.com\/(?:drive\/(?:u\/\d+\/)?)?folders\/([\w-]+)/)
+               || u.match(/drive\.google\.com\/embeddedfolderview\?(?:[^#]*&)?id=([\w-]+)/);
+        return m ? m[1] : null;
+    }
+
+    // Lấy ID các file trong trang xem thư mục Drive (bỏ file rõ ràng không phải ảnh như pdf, mp4...)
+    function parseDriveFolder(html) {
+        const ids = [], seen = new Set();
+        const NON_IMG = /\.(pdf|docx?|xlsx?|pptx?|txt|zip|rar|mp4|mov|avi|mp3|gdoc|gsheet)\s*$/i;
+        for (const m of html.matchAll(/file(?:\\)?\/d(?:\\)?\/([\w-]+)/g)) {
+            const id = m[1];
+            if (seen.has(id)) continue;
+            seen.add(id);
+            const name = (html.slice(m.index, m.index + 800).match(/flip-entry-title[^>]*>([^<]*)</) || [])[1] || "";
+            if (!NON_IMG.test(name.trim())) ids.push(id);
+        }
+        return ids;
+    }
+
     // Nạp danh sách ảnh thưởng từ ô link (mỗi dòng 1 link: sheet CSV, ảnh trực tiếp hoặc trang web)
     async function loadRewardImages(notify) {
         const links = state.csvUrl.split(/\s+/).filter(l => /^https?:\/\//i.test(l));
@@ -510,6 +532,15 @@
         const urls = [];
         let failed = 0;
         for (const link of links) {
+            const folderId = driveFolderId(link);
+            if (folderId) {
+                try {
+                    const ids = parseDriveFolder(await fetchText(`https://drive.google.com/embeddedfolderview?id=${folderId}`));
+                    if (ids.length === 0) throw new Error("Thư mục trống hoặc chưa chia sẻ công khai");
+                    urls.push(...ids.map(id => `https://drive.google.com/thumbnail?id=${id}&sz=w1000`));
+                } catch (e) { failed++; console.error("Lỗi đọc thư mục Drive:", e); }
+                continue;
+            }
             const sheet = toSheetCsvUrl(link);
             if (!sheet) { urls.push(link); continue; }
             try {
@@ -524,7 +555,7 @@
             if (notify) appendBotNotice(`🖼️ Đã nạp ${list.length} ảnh thưởng từ link của bạn.`);
         } else {
             state.rewardImages = [...FALLBACK_REWARDS];
-            appendBotNotice("⚠️ Chưa đọc được ảnh từ link. Với Google Sheet: Tệp → Chia sẻ → Xuất bản lên web → chọn CSV (hoặc chia sẻ 'bất kỳ ai có link'). App tạm dùng ảnh mặc định.");
+            appendBotNotice(links.some(driveFolderId) ? "⚠️ Chưa đọc được thư mục Drive. Hãy chia sẻ thư mục ở chế độ 'Bất kỳ ai có đường liên kết' (quyền Người xem). Nếu vẫn lỗi, dán link từng ảnh (mỗi dòng 1 link). App tạm dùng ảnh mặc định." : "⚠️ Chưa đọc được ảnh từ link. Với Google Sheet: Tệp → Chia sẻ → Xuất bản lên web → chọn CSV (hoặc chia sẻ 'bất kỳ ai có link'). App tạm dùng ảnh mặc định.");
         }
     }
 
