@@ -300,6 +300,27 @@
 </div>
 
 <script>
+    // Kho lưu trữ an toàn: nếu trình duyệt/trình xem trước chặn localStorage thì lưu tạm trong bộ nhớ (không chết app)
+    let storageOk = true;
+    const store = (() => {
+        try { localStorage.setItem("__t", "1"); localStorage.removeItem("__t"); return localStorage; }
+        catch (e) {
+            storageOk = false;
+            const m = {};
+            return { getItem: k => (k in m ? m[k] : null), setItem: (k, v) => { m[k] = String(v); }, removeItem: k => { delete m[k]; } };
+        }
+    })();
+
+    // Lỗi bất ngờ -> hiện thẳng lên màn hình để biết nguyên nhân, thay vì màn hình trống
+    function showFatal(msg) {
+        const box = document.getElementById("chat-container") || document.body;
+        const d = document.createElement("div");
+        d.className = "message error-msg";
+        d.innerText = "⚠️ Lỗi: " + msg;
+        box.appendChild(d);
+    }
+    window.addEventListener("error", e => showFatal((e.message || "không rõ") + (e.lineno ? " (dòng " + e.lineno + ")" : "")));
+
     // Kho câu giao tiếp lễ tân khởi tạo (20 câu thực chiến, mỗi câu có 1 đáp án sai để chọn)
     const INITIAL_VOCAB = [
         { jp: "いらっしゃいませ。ご予約のお名前をお願いいたします。", hira: "いらっしゃいませ。ごよやくのおなまえをおねがいいたします。", vi: "Xin chào quý khách. Vui lòng cho biết tên đặt phòng ạ.", wrong: "Xin chào quý khách. Vui lòng cho biết số điện thoại liên lạc ạ." },
@@ -331,7 +352,7 @@
     ];
 
     function loadJSON(key, fallback) {
-        try { const v = JSON.parse(localStorage.getItem(key)); return Array.isArray(v) ? v : fallback; }
+        try { const v = JSON.parse(store.getItem(key)); return Array.isArray(v) ? v.filter(w => w && w.jp && w.vi) : fallback; }
         catch (e) { return fallback; }
     }
     function esc(str) {
@@ -340,19 +361,19 @@
 
     // Quản lý State
     let state = {
-        apiKey: localStorage.getItem("jp_api_key") || "",
-        csvUrl: localStorage.getItem("jp_csv_url") || "",
+        apiKey: store.getItem("jp_api_key") || "",
+        csvUrl: store.getItem("jp_csv_url") || "",
         unlearned: loadJSON("jp2_unlearned", [...INITIAL_VOCAB]),
         learned: loadJSON("jp2_learned", []),
         todayLearned: loadJSON("jp2_today_learned", []),
-        lastActiveDate: localStorage.getItem("jp_last_date") || new Date().toDateString(),
-        cycleCount: parseInt(localStorage.getItem("jp_cycle_count")) || 0,
+        lastActiveDate: store.getItem("jp_last_date") || new Date().toDateString(),
+        cycleCount: parseInt(store.getItem("jp_cycle_count")) || 0,
         rewardImages: [...FALLBACK_REWARDS],
         currentWord: null,
         isWaitingForTap: false,
         options: [],
         answered: false,
-        model: localStorage.getItem("jp_model") || "",
+        model: store.getItem("jp_model") || "",
         vocabRetryAt: 0,
         isFetchingVocab: false
     };
@@ -373,13 +394,13 @@
     }
 
     function saveState() {
-        localStorage.setItem("jp_api_key", state.apiKey);
-        localStorage.setItem("jp_csv_url", state.csvUrl);
-        localStorage.setItem("jp2_unlearned", JSON.stringify(state.unlearned));
-        localStorage.setItem("jp2_learned", JSON.stringify(state.learned));
-        localStorage.setItem("jp2_today_learned", JSON.stringify(state.todayLearned));
-        localStorage.setItem("jp_last_date", state.lastActiveDate);
-        localStorage.setItem("jp_cycle_count", state.cycleCount.toString());
+        store.setItem("jp_api_key", state.apiKey);
+        store.setItem("jp_csv_url", state.csvUrl);
+        store.setItem("jp2_unlearned", JSON.stringify(state.unlearned));
+        store.setItem("jp2_learned", JSON.stringify(state.learned));
+        store.setItem("jp2_today_learned", JSON.stringify(state.todayLearned));
+        store.setItem("jp_last_date", state.lastActiveDate);
+        store.setItem("jp_cycle_count", state.cycleCount.toString());
         updateStatsUI();
     }
 
@@ -438,7 +459,7 @@
         const attr = (tag, name) => (tag.match(new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, "i")) || []).slice(1).find(Boolean);
         const abs = v => { try { return new URL(v.replace(/&amp;/g, "&"), base).href; } catch (e) { return null; } };
         const tags = html.match(/<(?:meta|link)\b[^>]*>/gi) || [];
-        for (const      for (const key of ["og:image", "og:image:url", "og:image:secure_url", "twitter:image", "image_src"]) {
+        for (const key of ["og:image", "og:image:url", "og:image:secure_url", "twitter:image", "image_src"]) {
             for (const t of tags) {
                 const k = (attr(t, "property") || attr(t, "name") || attr(t, "rel") || "").toLowerCase();
                 const v = k === key && (attr(t, "content") || attr(t, "href"));
@@ -596,12 +617,12 @@
                 if (!res.ok) throw geminiError(res, data);
                 const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
                 if (!text) throw Object.assign(new Error("Phản hồi rỗng"), { status: 0 });
-                if (state.model !== model) { state.model = model; localStorage.setItem("jp_model", model); }
+                if (state.model !== model) { state.model = model; store.setItem("jp_model", model); }
                 return text;
             } catch (e) {
                 lastErr = e;
                 if (e.fatal) break;
-                if (model === state.model) { state.model = ""; localStorage.removeItem("jp_model"); }
+                if (model === state.model) { state.model = ""; store.removeItem("jp_model"); }
             }
         }
         throw lastErr || new Error("Không tìm được model phù hợp");
@@ -614,7 +635,7 @@
             const models = await discoverModels();
             if (!models.length) throw new Error("Key hợp lệ nhưng không có model nào hỗ trợ tạo nội dung");
             state.model = models[0];
-            localStorage.setItem("jp_model", state.model);
+            store.setItem("jp_model", state.model);
             appendBotNotice("✅ API Key hợp lệ. Tự chọn model: " + state.model);
         } catch (e) {
             appendBotNotice(explainGeminiError(e));
@@ -872,7 +893,7 @@ Trả về DUY NHẤT một mảng JSON chuẩn (không markdown, không giải 
 
     async function saveSettings() {
         const newKey = document.getElementById("api-key-input").value.trim();
-        if (newKey !== state.apiKey) { state.model = ""; localStorage.removeItem("jp_model"); state.vocabRetryAt = 0; }
+        if (newKey !== state.apiKey) { state.model = ""; store.removeItem("jp_model"); state.vocabRetryAt = 0; }
         state.apiKey = newKey;
         state.csvUrl = document.getElementById("csv-url-input").value.trim();
         saveState();
@@ -884,16 +905,21 @@ Trả về DUY NHẤT một mảng JSON chuẩn (không markdown, không giải 
     }
 
     // Khởi động app
-    window.onload = async function() {
-        // Kích hoạt load danh sách giọng đọc trên mobile
-        if ("speechSynthesis" in window) {
-            window.speechSynthesis.getVoices();
+    function startApp() {
+        try {
+            if ("speechSynthesis" in window) window.speechSynthesis.getVoices(); // nạp giọng đọc trên mobile
+            checkDailyRollover();
+            updateStatsUI();
+            pickNextWord();
+            loadRewardImages(false);
+            if (!storageOk) appendBotNotice("ℹ️ Trình duyệt đang chặn lưu dữ liệu nên Cài đặt và tiến độ sẽ mất khi đóng trang. Hãy mở file bằng Chrome/Safari để được lưu.");
+        } catch (e) {
+            console.error(e);
+            showFatal(e.message || String(e));
         }
-        checkDailyRollover();
-        updateStatsUI();
-        pickNextWord();
-        loadRewardImages(false);
-    };
+    }
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", startApp);
+    else startApp();
 </script>
 </body>
 </html>
