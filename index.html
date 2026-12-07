@@ -438,7 +438,7 @@
         const attr = (tag, name) => (tag.match(new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, "i")) || []).slice(1).find(Boolean);
         const abs = v => { try { return new URL(v.replace(/&amp;/g, "&"), base).href; } catch (e) { return null; } };
         const tags = html.match(/<(?:meta|link)\b[^>]*>/gi) || [];
-        for (const         for (const key of ["og:image", "og:image:url", "og:image:secure_url", "twitter:image", "image_src"]) {
+        for (const      for (const key of ["og:image", "og:image:url", "og:image:secure_url", "twitter:image", "image_src"]) {
             for (const t of tags) {
                 const k = (attr(t, "property") || attr(t, "name") || attr(t, "rel") || "").toLowerCase();
                 const v = k === key && (attr(t, "content") || attr(t, "href"));
@@ -800,7 +800,7 @@ Trả về DUY NHẤT một mảng JSON chuẩn (không markdown, không giải 
                 <div class="reward-tap-hint">🔥 Chạm vào ảnh để sang câu tiếp theo ➔</div>
             </div>
         `;
-        chatContainer.        chatContainer.appendChild(botDiv);
+        chatContainer.appendChild(botDiv);
         scrollToBottom();
     }
 
