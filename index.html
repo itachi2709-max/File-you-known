@@ -179,36 +179,6 @@
         .vocab-jp { font-size: 18px; font-weight: 700; color: #fff; }
         .vocab-hira { font-size: 13px; color: var(--accent); }
         .vocab-vi { font-size: 14px; color: #cbd5e1; margin-top: 4px; }
-        #input-area {
-            background-color: var(--bg-chat);
-            padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
-            display: flex;
-            gap: 8px;
-            border-top: 1px solid #334155;
-        }
-        #romaji-input {
-            flex: 1;
-            background-color: var(--bg-dark);
-            border: 1px solid #475569;
-            color: var(--text-main);
-            padding: 12px 14px;
-            border-radius: 24px;
-            font-size: 16px;
-            outline: none;
-        }
-        #romaji-input:focus {
-            border-color: var(--accent);
-        }
-        #send-btn {
-            background-color: var(--accent);
-            color: #0f172a;
-            border: none;
-            padding: 0 20px;
-            border-radius: 24px;
-            font-weight: 700;
-            font-size: 15px;
-            cursor: pointer;
-        }
         /* Modal Settings */
         #settings-modal {
             display: none;
@@ -276,6 +246,19 @@
             border-radius: 8px;
             cursor: pointer;
         }
+        #chat-container { padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
+        .audio-controls { display: flex; gap: 8px; flex-wrap: wrap; }
+        .sentence-box { background: rgba(15, 23, 42, 0.6); padding: 12px; border-radius: 10px; margin-top: 10px; border-left: 3px solid var(--accent); }
+        .sentence-jp { font-size: 19px; font-weight: 700; color: #fff; line-height: 1.5; }
+        .sentence-hira { font-size: 13px; color: var(--accent); margin-top: 4px; line-height: 1.5; }
+        .choice-q { font-size: 13px; color: var(--text-muted); margin-top: 12px; }
+        .choice-btn { display: block; width: 100%; text-align: left; margin-top: 8px; padding: 12px 14px; border-radius: 12px; border: 1px solid #475569; background: var(--bg-dark); color: var(--text-main); font-family: inherit; font-size: 15px; line-height: 1.4; cursor: pointer; }
+        .choice-btn:active { background: var(--bg-chat); }
+        .choice-btn:disabled { cursor: default; }
+        .choice-btn.correct { border-color: var(--success); background: rgba(34, 197, 94, 0.2); }
+        .choice-btn.wrong { border-color: var(--error); background: rgba(239, 68, 68, 0.2); }
+        .next-btn { margin-top: 10px; width: 100%; padding: 12px; border: none; border-radius: 12px; background: var(--accent); color: #0f172a; font-weight: 700; font-size: 15px; cursor: pointer; }
+        .next-btn:disabled { background: #334155; color: var(--text-muted); }
     </style>
 </head>
 <body>
@@ -290,11 +273,6 @@
 
 <div id="chat-container"></div>
 
-<div id="input-area">
-    <input type="text" id="romaji-input" placeholder="Nghe và gõ phiên âm Romaji..." autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false">
-    <button id="send-btn" onclick="handleUserSubmit()">Gửi</button>
-</div>
-
 <!-- Settings Modal -->
 <div id="settings-modal">
     <div class="modal-content">
@@ -308,7 +286,7 @@
             <textarea id="csv-url-input" rows="3" placeholder="https://drive.google.com/drive/folders/...&#10;https://i.imgur.com/abc.jpg&#10;https://trang-web-co-anh.com/bai-viet"></textarea>
         </div>
         <div style="font-size: 12px; color: #94a3b8; line-height: 1.4;">
-            * Nếu chưa nhập API Key, app sẽ dùng sẵn 30 từ vựng lễ tân mẫu.<br>
+            * Nếu chưa nhập API Key, app sẽ dùng sẵn 20 câu giao tiếp lễ tân mẫu.<br>
             * Có Key: app tự dò và chọn model phù hợp với key của bạn.<br>
             * Thư mục Drive: chia sẻ "Bất kỳ ai có đường liên kết" (Người xem), app tự lấy mọi ảnh trong thư mục.<br>
             * Link trang web: app tự lấy ảnh đại diện của trang (qua dịch vụ proxy công cộng, có thể chậm).<br>
@@ -322,38 +300,28 @@
 </div>
 
 <script>
-    // Kho từ vựng khách sạn khởi tạo (30 từ thực chiến)
+    // Kho câu giao tiếp lễ tân khởi tạo (20 câu thực chiến, mỗi câu có 1 đáp án sai để chọn)
     const INITIAL_VOCAB = [
-        { jp: "いらっしゃいませ", hira: "いらっしゃいませ", romaji: ["irasshaimase"], vi: "Xin kính chào quý khách", kw: "hotel lobby luxury" },
-        { jp: "ご予約", hira: "ごよやく", romaji: ["goyoyaku"], vi: "Sự đặt phòng / Đặt trước", kw: "hotel reception desk" },
-        { jp: "チェックイン", hira: "ちぇっくいん", romaji: ["chekkuin", "checkin"], vi: "Thủ tục nhận phòng", kw: "hotel check in" },
-        { jp: "チェックアウト", hira: "ちぇっくあうと", romaji: ["chekkuauto", "checkout"], vi: "Thủ tục trả phòng", kw: "hotel key card" },
-        { jp: "お名前", hira: "おなまえ", romaji: ["onamae"], vi: "Quý danh / Tên của quý khách", kw: "passport hotel" },
-        { jp: "少々お待ちください", hira: "しょうしょうおまちください", romaji: ["shoushouomachikudasai", "shoshoomachikudasai"], vi: "Xin vui lòng đợi một chút", kw: "hotel concierge" },
-        { jp: "お待たせいたしました", hira: "おまたせいたしました", romaji: ["omataseitashimashita"], vi: "Xin lỗi đã để quý khách phải đợi lâu", kw: "hotel staff bow" },
-        { jp: "領収書", hira: "りょうしゅうしょ", romaji: ["ryoushuusho", "ryoshusho"], vi: "Hóa đơn / Biên lai thanh toán", kw: "receipt invoice" },
-        { jp: "禁煙室", hira: "きんえんしつ", romaji: ["kinenshitsu", "kinensitu"], vi: "Phòng không hút thuốc", kw: "no smoking sign" },
-        { jp: "喫煙室", hira: "きつえんしつ", romaji: ["kitsuenshitsu", "kituensitu"], vi: "Phòng hút thuốc", kw: "hotel room window" },
-        { jp: "荷物", hira: "にもつ", romaji: ["nimotsu", "nimotu"], vi: "Hành lý", kw: "luggage suitcase hotel" },
-        { jp: "お預かりします", hira: "おあずかりします", romaji: ["oazukarishimasu", "oazukarisimasu"], vi: "Tôi xin phép giữ (hành lý/đồ) giúp quý khách", kw: "bellboy luggage" },
-        { jp: "朝食", hira: "ちょうしょく", romaji: ["choushoku", "choshoku"], vi: "Bữa sáng", kw: "hotel breakfast buffet" },
-        { jp: "鍵", hira: "かぎ", romaji: ["kagi"], vi: "Chìa khóa / Thẻ phòng", kw: "hotel room key" },
-        { jp: "暗証番号", hira: "あんしょうばんごう", romaji: ["anshoubangou", "anshobango"], vi: "Mã số bí mật / Mật khẩu (két sắt/wifi)", kw: "safe box hotel" },
-        { jp: "両替", hira: "りょうがえ", romaji: ["ryougae", "ryogae"], vi: "Đổi tiền ngoại tệ", kw: "currency exchange" },
-        { jp: "クレジットカード", hira: "くれじっとかーど", romaji: ["kurejittokaado", "kurejittokado", "creditcard"], vi: "Thẻ tín dụng", kw: "credit card payment" },
-        { jp: "現金", hira: "げんきん", romaji: ["genkin"], vi: "Tiền mặt", kw: "cash money" },
-        { jp: "満室", hira: "まんしつ", romaji: ["manshitsu", "mansitu"], vi: "Hết phòng / Kín phòng", kw: "hotel sign" },
-        { jp: "空室", hira: "くうしつ", romaji: ["kuushitsu", "kushitu"], vi: "Phòng trống", kw: "luxury hotel bedroom" },
-        { jp: "タオル", hira: "たおる", romaji: ["taoru", "towel"], vi: "Khăn tắm", kw: "white hotel towels" },
-        { jp: "清掃", hira: "せいそう", romaji: ["seisou", "seiso"], vi: "Dọn dẹp buồng phòng", kw: "housekeeping hotel" },
-        { jp: "非常口", hira: "ひじょうぐち", romaji: ["hijouguchi", "hijoguchi"], vi: "Lối thoát hiểm", kw: "emergency exit sign" },
-        { jp: "エレベーター", hira: "えれべーたー", romaji: ["erebeetaa", "erebeta"], vi: "Thang máy", kw: "hotel elevator" },
-        { jp: "フロント", hira: "ふろんと", romaji: ["furonto", "front"], vi: "Quầy lễ tân", kw: "front desk hotel" },
-        { jp: "ご案内いたします", hira: "ごあんないいたします", romaji: ["goannaiitashimasu", "goannaiitasimasu"], vi: "Tôi xin phép hướng dẫn quý khách", kw: "hotel corridor" },
-        { jp: "申し訳ございません", hira: "もうしわけございません", romaji: ["moushiwakegozaimasen", "moshiwakegozaimasen"], vi: "Thành thật xin lỗi quý khách", kw: "hospitality service" },
-        { jp: "かしこまりました", hira: "かしこまりました", romaji: ["kashikomarimashita", "kasikomarimasita"], vi: "Tôi đã rõ / Vâng thưa quý khách", kw: "concierge desk" },
-        { jp: "延長", hira: "えんちょう", romaji: ["enchou", "encho"], vi: "Gia hạn (giờ trả phòng / ngày ở)", kw: "clock hotel" },
-        { jp: "お気をつけて", hira: "おきをつけて", romaji: ["okiwotsukete", "okiotsukete"], vi: "Chúc quý khách thượng lộ bình an / đi cẩn thận", kw: "hotel entrance departure" }
+        { jp: "いらっしゃいませ。ご予約のお名前をお願いいたします。", hira: "いらっしゃいませ。ごよやくのおなまえをおねがいいたします。", vi: "Xin chào quý khách. Vui lòng cho biết tên đặt phòng ạ.", wrong: "Xin chào quý khách. Vui lòng cho biết số điện thoại liên lạc ạ." },
+        { jp: "チェックインは午後三時からでございます。", hira: "ちぇっくいんはごごさんじからでございます。", vi: "Giờ nhận phòng bắt đầu từ 3 giờ chiều ạ.", wrong: "Giờ trả phòng là 3 giờ chiều ạ." },
+        { jp: "チェックアウトは午前十一時までにお願いいたします。", hira: "ちぇっくあうとはごぜんじゅういちじまでにおねがいいたします。", vi: "Xin quý khách trả phòng trước 11 giờ sáng ạ.", wrong: "Xin quý khách nhận phòng sau 11 giờ sáng ạ." },
+        { jp: "こちらにご記入をお願いできますでしょうか。", hira: "こちらにごきにゅうをおねがいできますでしょうか。", vi: "Quý khách vui lòng điền thông tin vào đây giúp ạ.", wrong: "Quý khách vui lòng ký tên vào hóa đơn giúp ạ." },
+        { jp: "パスポートを拝見してもよろしいでしょうか。", hira: "ぱすぽーとをはいけんしてもよろしいでしょうか。", vi: "Tôi có thể xem hộ chiếu của quý khách được không ạ?", wrong: "Tôi có thể giữ hộ chiếu của quý khách được không ạ?" },
+        { jp: "お部屋は五階の五〇二号室でございます。", hira: "おへやはごかいのごひゃくにごうしつでございます。", vi: "Phòng của quý khách là phòng 502 ở tầng 5 ạ.", wrong: "Phòng của quý khách là phòng 205 ở tầng 2 ạ." },
+        { jp: "朝食は一階のレストランで、七時から十時までです。", hira: "ちょうしょくはいっかいのれすとらんで、しちじからじゅうじまでです。", vi: "Bữa sáng phục vụ ở nhà hàng tầng 1, từ 7 giờ đến 10 giờ ạ.", wrong: "Bữa sáng phục vụ ở nhà hàng tầng 2, từ 6 giờ đến 9 giờ ạ." },
+        { jp: "エレベーターはあちらにございます。", hira: "えれべーたーはあちらにございます。", vi: "Thang máy ở phía bên kia ạ.", wrong: "Nhà vệ sinh ở phía bên kia ạ." },
+        { jp: "お荷物をお部屋までお運びいたします。", hira: "おにもつをおへやまでおはこびいたします。", vi: "Chúng tôi sẽ mang hành lý lên tận phòng cho quý khách ạ.", wrong: "Chúng tôi sẽ gửi hành lý của quý khách ở quầy lễ tân ạ." },
+        { jp: "無料のワイファイをご利用いただけます。", hira: "むりょうのわいふぁいをごりよういただけます。", vi: "Quý khách có thể sử dụng Wi-Fi miễn phí ạ.", wrong: "Quý khách có thể sử dụng Wi-Fi nhưng phải trả thêm phí ạ." },
+        { jp: "少々お待ちください。ただいま確認いたします。", hira: "しょうしょうおまちください。ただいまかくにんいたします。", vi: "Xin quý khách đợi một chút, tôi xin kiểm tra ngay ạ.", wrong: "Xin quý khách đợi một chút, tôi xin gọi quản lý ngay ạ." },
+        { jp: "申し訳ございませんが、ただいま満室でございます。", hira: "もうしわけございませんが、ただいままんしつでございます。", vi: "Rất xin lỗi, hiện tại khách sạn đã hết phòng ạ.", wrong: "Rất xin lỗi, hiện tại phòng đang được dọn dẹp ạ." },
+        { jp: "領収書をご用意いたしましょうか。", hira: "りょうしゅうしょをごよういいたしましょうか。", vi: "Tôi xin chuẩn bị hóa đơn (biên lai) cho quý khách nhé?", wrong: "Tôi xin gọi taxi cho quý khách nhé?" },
+        { jp: "お支払いは現金とクレジットカードがご利用いただけます。", hira: "おしはらいはげんきんとくれじっとかーどがごりよういただけます。", vi: "Quý khách có thể thanh toán bằng tiền mặt hoặc thẻ tín dụng ạ.", wrong: "Quý khách chỉ có thể thanh toán bằng tiền mặt ạ." },
+        { jp: "お部屋の鍵はこちらでございます。", hira: "おへやのかぎはこちらでございます。", vi: "Đây là chìa khóa phòng của quý khách ạ.", wrong: "Đây là bản đồ khu vực quanh khách sạn ạ." },
+        { jp: "お部屋のタオルを新しいものにお取り替えいたします。", hira: "おへやのたおるをあたらしいものにおとりかえいたします。", vi: "Tôi sẽ đổi khăn trong phòng sang khăn mới cho quý khách ạ.", wrong: "Tôi sẽ mang thêm khăn vào phòng cho quý khách ạ." },
+        { jp: "非常口は廊下の突き当たりにございます。", hira: "ひじょうぐちはろうかのつきあたりにございます。", vi: "Lối thoát hiểm ở cuối hành lang ạ.", wrong: "Cầu thang bộ ở giữa hành lang ạ." },
+        { jp: "禁煙のお部屋をご用意しております。", hira: "きんえんのおへやをごよういしております。", vi: "Chúng tôi đã chuẩn bị phòng không hút thuốc cho quý khách ạ.", wrong: "Chúng tôi đã chuẩn bị phòng hút thuốc cho quý khách ạ." },
+        { jp: "延長をご希望の場合は、フロントまでお電話ください。", hira: "えんちょうをごきぼうのばあいは、ふろんとまでおでんわください。", vi: "Nếu quý khách muốn ở thêm giờ, xin gọi điện đến quầy lễ tân ạ.", wrong: "Nếu quý khách muốn đổi phòng, xin gọi điện đến quầy lễ tân ạ." },
+        { jp: "どうぞごゆっくりお過ごしください。", hira: "どうぞごゆっくりおすごしください。", vi: "Chúc quý khách có kỳ nghỉ thư giãn thoải mái ạ.", wrong: "Chúc quý khách có một chuyến đi bình an ạ." }
     ];
 
     const FALLBACK_REWARDS = [
@@ -374,23 +342,22 @@
     let state = {
         apiKey: localStorage.getItem("jp_api_key") || "",
         csvUrl: localStorage.getItem("jp_csv_url") || "",
-        unlearned: loadJSON("jp_unlearned", [...INITIAL_VOCAB]),
-        learned: loadJSON("jp_learned", []),
-        todayLearned: loadJSON("jp_today_learned", []),
+        unlearned: loadJSON("jp2_unlearned", [...INITIAL_VOCAB]),
+        learned: loadJSON("jp2_learned", []),
+        todayLearned: loadJSON("jp2_today_learned", []),
         lastActiveDate: localStorage.getItem("jp_last_date") || new Date().toDateString(),
         cycleCount: parseInt(localStorage.getItem("jp_cycle_count")) || 0,
         rewardImages: [...FALLBACK_REWARDS],
         currentWord: null,
         isWaitingForTap: false,
-        wrongCount: 0,
-        revealed: false,
+        options: [],
+        answered: false,
         model: localStorage.getItem("jp_model") || "",
         vocabRetryAt: 0,
         isFetchingVocab: false
     };
 
     const chatContainer = document.getElementById("chat-container");
-    const romajiInput = document.getElementById("romaji-input");
 
     // Kiểm tra qua ngày mới -> Đưa từ hôm qua vào kho ôn tập
     function checkDailyRollover() {
@@ -408,9 +375,9 @@
     function saveState() {
         localStorage.setItem("jp_api_key", state.apiKey);
         localStorage.setItem("jp_csv_url", state.csvUrl);
-        localStorage.setItem("jp_unlearned", JSON.stringify(state.unlearned));
-        localStorage.setItem("jp_learned", JSON.stringify(state.learned));
-        localStorage.setItem("jp_today_learned", JSON.stringify(state.todayLearned));
+        localStorage.setItem("jp2_unlearned", JSON.stringify(state.unlearned));
+        localStorage.setItem("jp2_learned", JSON.stringify(state.learned));
+        localStorage.setItem("jp2_today_learned", JSON.stringify(state.todayLearned));
         localStorage.setItem("jp_last_date", state.lastActiveDate);
         localStorage.setItem("jp_cycle_count", state.cycleCount.toString());
         updateStatsUI();
@@ -471,7 +438,7 @@
         const attr = (tag, name) => (tag.match(new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, "i")) || []).slice(1).find(Boolean);
         const abs = v => { try { return new URL(v.replace(/&amp;/g, "&"), base).href; } catch (e) { return null; } };
         const tags = html.match(/<(?:meta|link)\b[^>]*>/gi) || [];
-        for (const key of ["og:image", "og:image:url", "og:image:secure_url", "twitter:image", "image_src"]) {
+        for (const         for (const key of ["og:image", "og:image:url", "og:image:secure_url", "twitter:image", "image_src"]) {
             for (const t of tags) {
                 const k = (attr(t, "property") || attr(t, "name") || attr(t, "rel") || "").toLowerCase();
                 const v = k === key && (attr(t, "content") || attr(t, "href"));
@@ -665,9 +632,13 @@
             ...state.todayLearned.map(w => w.jp)
         ].slice(-100).join(", ");
 
-        const prompt = `Bạn là chuyên gia đào tạo tiếng Nhật ngành dịch vụ khách sạn (Front Office, Housekeeping, F&B, Concierge). Hãy tạo thêm 20 từ vựng hoặc cụm từ giao tiếp tiếng Nhật thực tế trong khách sạn, KHÔNG trùng với các từ sau: [${existingWords}].
-Trả về DUY NHẤT một mảng JSON chuẩn (không markdown, không giải thích) theo định dạng:
-[{"jp": "Kanji/Katakana", "hira": "Hiragana", "romaji": ["cach_go_1", "cach_go_2"], "vi": "Nghĩa tiếng Việt ngắn gọn", "kw": "2 english keywords for image search"}]`;
+        const prompt = `Bạn là chuyên gia đào tạo tiếng Nhật ngành dịch vụ khách sạn (Front Office, Housekeeping, F&B, Concierge). Hãy tạo 15 CÂU hoàn chỉnh, lịch sự (keigo) mà nhân viên khách sạn hay nói với khách, mỗi câu dài khoảng 10-30 chữ Nhật, KHÔNG trùng ý với các câu sau: [${existingWords}].
+Mỗi câu gồm:
+- jp: câu tiếng Nhật (có Kanji, có dấu câu)
+- hira: cách đọc toàn bộ câu bằng Hiragana (giữ dấu câu)
+- vi: bản dịch tiếng Việt ĐÚNG, tự nhiên
+- wrong: một bản dịch tiếng Việt SAI nhưng nghe hợp lý (cùng chủ đề, cùng độ dài, chỉ khác ở một chi tiết quan trọng như giờ, số, nơi chốn hoặc hành động)
+Trả về DUY NHẤT một mảng JSON chuẩn (không markdown, không giải thích): [{"jp": "", "hira": "", "vi": "", "wrong": ""}]`;
 
         try {
             let rawText = await generateWithAutoModel(prompt);
@@ -676,8 +647,8 @@ Trả về DUY NHẤT một mảng JSON chuẩn (không markdown, không giải 
             if (Array.isArray(newWords)) {
                 const known = new Set([...state.unlearned, ...state.learned, ...state.todayLearned].map(w => w.jp));
                 const clean = newWords
-                    .filter(w => w && w.jp && w.hira && w.romaji && w.vi && !known.has(w.jp))
-                    .map(w => ({ ...w, romaji: Array.isArray(w.romaji) ? w.romaji : [String(w.romaji)] }));
+                    .filter(w => w && w.jp && w.hira && w.vi && w.wrong && w.wrong !== w.vi && !known.has(w.jp))
+                    .map(w => ({ jp: String(w.jp), hira: String(w.hira), vi: String(w.vi), wrong: String(w.wrong) }));
                 if (clean.length > 0) {
                     state.unlearned = [...state.unlearned, ...clean];
                     saveState();
@@ -693,7 +664,7 @@ Trả về DUY NHẤT một mảng JSON chuẩn (không markdown, không giải 
     }
 
     // Phát âm tiếng Nhật tốc độ tự nhiên (1.0x)
-    function speakJapanese(text) {
+    function speakJapanese(text, rate = 1.0) {
         if (!("speechSynthesis" in window)) {
             alert("Trình duyệt không hỗ trợ phát âm thanh.");
             return;
@@ -701,7 +672,7 @@ Trả về DUY NHẤT một mảng JSON chuẩn (không markdown, không giải 
         window.speechSynthesis.cancel();
         const utterance = new SpeechSynthesisUtterance(text);
         utterance.lang = "ja-JP";
-        utterance.rate = 1.0; // Tốc độ nói bình thường của người Nhật
+        utterance.rate = rate;
         utterance.pitch = 1.0;
 
         // Ưu tiên chọn giọng Nhật bản xứ nếu có
@@ -741,175 +712,127 @@ Trả về DUY NHẤT một mảng JSON chuẩn (không markdown, không giải 
         }
 
         state.currentWord = { ...wordObj, isReview };
-        state.wrongCount = 0;
-        state.revealed = false;
         sendWordChallenge(state.currentWord);
     }
 
-    // Đẩy tin nhắn thử thách âm thanh + hình ảnh ngữ cảnh
+    // Đáp án sai dự phòng (nếu câu thiếu "wrong"): lấy nghĩa của một câu khác
+    function pickOtherMeaning(word) {
+        const pool = [...INITIAL_VOCAB, ...state.unlearned, ...state.learned, ...state.todayLearned].filter(w => w.jp !== word.jp && w.vi);
+        return pool.length ? pool[Math.floor(Math.random() * pool.length)].vi : "Không có nghĩa phù hợp";
+    }
+
+    // Đẩy câu thử thách: âm thanh + câu tiếng Nhật + 2 đáp án nghĩa tiếng Việt
     function sendWordChallenge(word) {
+        const right = { text: word.vi, correct: true };
+        const wrong = { text: word.wrong || pickOtherMeaning(word), correct: false };
+        state.options = Math.random() < 0.5 ? [right, wrong] : [wrong, right];
+        state.answered = false;
+
         const msgDiv = document.createElement("div");
         msgDiv.className = "message bot-msg";
-
-        const badgeHtml = word.isReview 
-            ? `<span class="badge badge-review">🔄 Ôn tập từ cũ (Nhịp 4/4)</span>` 
-            : `<span class="badge badge-new">✨ Từ mới khách sạn (${Math.min((state.cycleCount % 4) + 1, 3)}/3)</span>`;
-
-        const safeImgUrl = `https://images.unsplash.com/photo-1566073771259-6a8506099945?w=500&q=80`;
+        const badgeHtml = word.isReview
+            ? `<span class="badge badge-review">🔄 Ôn tập câu cũ (Nhịp 4/4)</span>`
+            : `<span class="badge badge-new">✨ Câu mới (${Math.min((state.cycleCount % 4) + 1, 3)}/3)</span>`;
 
         msgDiv.innerHTML = `
             ${badgeHtml}
             <div class="audio-card">
                 <div class="audio-controls">
-                    <button class="play-btn" data-speak="1">
-                        🔊 Nghe phát âm (1.0x)
-                    </button>
-                    <span style="font-size: 12px; color: #94a3b8;">Nhẩm theo & gõ Romaji</span>
+                    <button class="play-btn" data-speak="1">🔊 Nghe câu</button>
+                    <button class="play-btn" data-slow="1">🐢 Nghe chậm</button>
                 </div>
-                <img class="context-img" src="https://loremflickr.com/500/280/${encodeURIComponent((word.kw || 'hotel').trim().split(/\s+/).join(','))}?lock=${Math.floor(Math.random()*100)}" 
-                     onerror="this.onerror=null;this.src='${safeImgUrl}'" alt="Ngữ cảnh khách sạn">
+                <div class="sentence-box">
+                    <div class="sentence-jp">${esc(word.jp)}</div>
+                    <div class="sentence-hira">${esc(word.hira)}</div>
+                </div>
+                <div class="choice-q">Nghe, nhẩm đọc theo rồi chọn nghĩa đúng:</div>
+                ${state.options.map((o, i) => `<button class="choice-btn" data-i="${i}">${esc(o.text)}</button>`).join("")}
             </div>
         `;
-
-        msgDiv.querySelector("[data-speak]").addEventListener("click", () => speakJapanese(word.hira));
+        msgDiv.querySelector("[data-speak]").addEventListener("click", () => speakJapanese(word.jp));
+        msgDiv.querySelector("[data-slow]").addEventListener("click", () => speakJapanese(word.jp, 0.65));
+        msgDiv.querySelectorAll(".choice-btn").forEach(btn => btn.addEventListener("click", () => handleChoice(msgDiv, Number(btn.dataset.i))));
         chatContainer.appendChild(msgDiv);
         scrollToBottom();
 
-        // Tự động phát âm thanh ngay khi tin nhắn hiện ra
-        setTimeout(() => speakJapanese(word.hira), 300);
+        // Tự động phát âm thanh ngay khi câu hiện ra
+        setTimeout(() => speakJapanese(word.jp), 300);
     }
 
-    // Chuẩn hóa chuỗi Romaji để so sánh chính xác
-    function normalizeRomaji(str) {
-        return str.toLowerCase()
-            .replace(/[^a-z]/g, "")
-            .replace(/ou/g, "o")
-            .replace(/uu/g, "u")
-            .replace(/ee/g, "e")
-            .replace(/aa/g, "a")
-            .replace(/oo/g, "o")
-            .replace(/sh([aueo])/g, "sy$1")
-            .replace(/ch([aueo])/g, "ty$1")
-            .replace(/j([aueo])/g, "zy$1")
-            .replace(/shi/g, "si")
-            .replace(/chi/g, "ti")
-            .replace(/tsu/g, "tu")
-            .replace(/fu/g, "hu")
-            .replace(/ji/g, "zi");
+    function handleChoice(msgDiv, idx) {
+        if (state.answered || !state.currentWord) return;
+        state.answered = true;
+        msgDiv.querySelectorAll(".choice-btn").forEach((btn, i) => {
+            btn.disabled = true;
+            if (state.options[i].correct) btn.classList.add("correct");
+            else if (i === idx) btn.classList.add("wrong");
+        });
+        if (state.options[idx].correct) handleCorrectAnswer(); else handleWrongChoice();
     }
 
-    function handleUserSubmit() {
-        if (state.isWaitingForTap) {
-            appendBotNotice("👆 Bạn hãy chạm vào tấm ảnh thưởng phía trên để chuyển sang từ tiếp theo nhé!");
-            return;
-        }
-
-        const rawInput = romajiInput.value.trim();
-        if (!rawInput || !state.currentWord) return;
-
-        // Hiển thị tin nhắn của người dùng
-        const userDiv = document.createElement("div");
-        userDiv.className = "message user-msg";
-        userDiv.innerText = rawInput;
-        chatContainer.appendChild(userDiv);
-        romajiInput.value = "";
-        scrollToBottom();
-
-        const userNorm = normalizeRomaji(rawInput);
-        const validRomajis = Array.isArray(state.currentWord.romaji) 
-            ? state.currentWord.romaji 
-            : [state.currentWord.romaji];
-
-        const isCorrect = validRomajis.some(r => normalizeRomaji(r) === userNorm);
-
-        if (isCorrect) {
-            if (state.revealed) handleRevealedDone(); else handleCorrectAnswer();
-        } else {
-            handleWrongAnswer();
-        }
-    }
-
-    function firstRomaji(word) { return Array.isArray(word.romaji) ? word.romaji[0] : word.romaji; }
-
-    function handleWrongAnswer() {
-        const word = state.currentWord;
-        const errDiv = document.createElement("div");
-        errDiv.className = "message error-msg";
-        if (state.revealed) {
-            errDiv.innerHTML = `❌ Chưa đúng. Gõ lại đúng: <b>${esc(firstRomaji(word))}</b>`;
-        } else {
-            state.wrongCount++;
-            if (state.wrongCount >= 3) { revealAnswer(); return; }
-            errDiv.innerHTML = `❌ Chưa khớp âm (sai ${state.wrongCount}/3). Nghe lại thật kỹ và gõ lại nhé.`;
-        }
-        chatContainer.appendChild(errDiv);
-        scrollToBottom();
-        speakJapanese(word.hira);
-    }
-
-    // Sai 3 lần: hiện đáp án, bắt gõ lại đúng 1 lần để sang từ khác (không thưởng, từ quay lại sau)
-    function revealAnswer() {
-        const word = state.currentWord;
-        state.revealed = true;
-        const div = document.createElement("div");
-        div.className = "message bot-msg";
-        div.innerHTML = `
-            <div style="color: #facc15; font-weight: 700;">💡 Sai 3 lần rồi, đây là đáp án:</div>
-            <div class="vocab-reveal">
+    function revealHtml(word) {
+        return `<div class="vocab-reveal">
                 <div class="vocab-jp">${esc(word.jp)}</div>
-                <div class="vocab-hira">${esc(word.hira)} (${esc(firstRomaji(word))})</div>
+                <div class="vocab-hira">${esc(word.hira)}</div>
                 <div class="vocab-vi">👉 ${esc(word.vi)}</div>
-            </div>
-            <div style="font-size: 13px; color: var(--text-muted); margin-top: 8px;">Gõ lại đúng <b>${esc(firstRomaji(word))}</b> để sang từ tiếp theo. Từ này sẽ quay lại ôn sau.</div>`;
-        chatContainer.appendChild(div);
-        scrollToBottom();
-        speakJapanese(word.hira);
-    }
-
-    function handleRevealedDone() {
-        const { isReview, ...clean } = state.currentWord;
-        if (!isReview) {
-            state.unlearned = state.unlearned.filter(w => w.jp !== clean.jp);
-            state.unlearned.push(clean);
-        }
-        saveState();
-        appendBotNotice("👍 Tốt rồi! Từ này sẽ quay lại sau. Sang từ tiếp theo nhé.");
-        pickNextWord();
+            </div>`;
     }
 
     function handleCorrectAnswer() {
-        const word = state.currentWord;
-
-        // Cập nhật kho từ vựng
-        if (!word.isReview) {
+        const { isReview, ...word } = state.currentWord;
+        if (!isReview) {
             state.unlearned = state.unlearned.filter(w => w.jp !== word.jp);
-            if (!state.todayLearned.some(w => w.jp === word.jp)) {
-                state.todayLearned.push(word);
-            }
+            if (!state.todayLearned.some(w => w.jp === word.jp)) state.todayLearned.push(word);
         }
         state.cycleCount += 1;
         saveState();
 
-        // Lấy ngẫu nhiên 1 ảnh thưởng
         const rewardImg = state.rewardImages[Math.floor(Math.random() * state.rewardImages.length)];
         state.isWaitingForTap = true;
 
         const botDiv = document.createElement("div");
         botDiv.className = "message bot-msg";
         botDiv.innerHTML = `
-            <div style="color: #4ade80; font-weight: 700;">✅ Chính xác tuyệt đối!</div>
-            <div class="vocab-reveal">
-                <div class="vocab-jp">${esc(word.jp)}</div>
-                <div class="vocab-hira">${esc(word.hira)} (${esc(Array.isArray(word.romaji) ? word.romaji[0] : word.romaji)})</div>
-                <div class="vocab-vi">👉 ${esc(word.vi)}</div>
-            </div>
+            <div style="color: #4ade80; font-weight: 700;">✅ Chính xác!</div>
+            ${revealHtml(word)}
             <div class="reward-box" onclick="claimRewardAndNext(this)">
                 <img src="${esc(rewardImg)}" data-src="${esc(rewardImg)}" referrerpolicy="no-referrer" alt="Reward" onerror="recoverRewardImage(this)">
-                <div class="reward-tap-hint">🔥 Chạm vào ảnh để sang từ tiếp theo ➔</div>
+                <div class="reward-tap-hint">🔥 Chạm vào ảnh để sang câu tiếp theo ➔</div>
             </div>
+        `;
+        chatContainer.        chatContainer.appendChild(botDiv);
+        scrollToBottom();
+    }
+
+    // Chọn sai: hiện nghĩa đúng, không thưởng; câu mới được đẩy xuống cuối hàng để gặp lại sau
+    function handleWrongChoice() {
+        const { isReview, ...word } = state.currentWord;
+        if (!isReview) {
+            state.unlearned = state.unlearned.filter(w => w.jp !== word.jp);
+            state.unlearned.push(word);
+        }
+        saveState();
+        state.isWaitingForTap = true;
+
+        const botDiv = document.createElement("div");
+        botDiv.className = "message bot-msg";
+        botDiv.innerHTML = `
+            <div style="color: #f87171; font-weight: 700;">❌ Chưa đúng. Nghĩa đúng của câu là:</div>
+            ${revealHtml(word)}
+            <div style="font-size: 13px; color: var(--text-muted); margin-top: 8px;">Câu này sẽ quay lại ôn sau.</div>
+            <button class="next-btn" onclick="goNext(this)">Câu tiếp theo ➔</button>
         `;
         chatContainer.appendChild(botDiv);
         scrollToBottom();
+        speakJapanese(word.jp);
+    }
+
+    function goNext(btn) {
+        if (!state.isWaitingForTap) return;
+        state.isWaitingForTap = false;
+        btn.disabled = true;
+        btn.innerText = "✔";
+        pickNextWord();
     }
 
     function claimRewardAndNext(element) {
@@ -935,13 +858,6 @@ Trả về DUY NHẤT một mảng JSON chuẩn (không markdown, không giải 
     function scrollToBottom() {
         chatContainer.scrollTop = chatContainer.scrollHeight;
     }
-
-    // Xử lý phím Enter trên bàn phím điện thoại
-    romajiInput.addEventListener("keydown", function(e) {
-        if (e.key === "Enter" && !e.isComposing) {
-            handleUserSubmit();
-        }
-    });
 
     // Modal Settings
     function openSettings() {
